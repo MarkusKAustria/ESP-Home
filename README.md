@@ -1,6 +1,6 @@
 # ESPHome: Heizpatrone im Pufferspeicher (ESP32-S3 + Touch-Display)
 
-Die Konfiguration [`heizpatrone.yaml`](heizpatrone.yaml) steuert eine 9-kW-Heizpatrone in 1-kW-Stufen über 6 Relais, dazu kommen 2 frei schaltbare Zusatzrelais. Sie läuft auf einem ESP32-S3 mit 2,8"-Touch-Display, nutzt den PV-Überschuss aus Home Assistant und schaltet bei Übertemperatur ab. Am Display lassen sich Betriebsart, Handleistung und alle Parameter per Touch bedienen.
+Die Konfiguration [`heizpatrone.yaml`](heizpatrone.yaml) steuert eine 9-kW-Heizpatrone in 1-kW-Stufen über 6 Relais, dazu kommen 2 frei schaltbare Zusatzrelais. Sie läuft auf einem ESP32-S3 mit 2,8"-Touch-Display, nutzt den PV-Überschuss laut Stromzähler aus Home Assistant und schaltet bei Übertemperatur ab. Am Display lassen sich Betriebsart, Handleistung und alle Parameter per Touch bedienen.
 
 ![Display: Automatik, Hand, Aus, Betriebsart wählen, Einstellungen, Übertemperatur](docs/display-vorschau.png)
 
@@ -49,13 +49,21 @@ Umschaltbar über die Entität **Betriebsart** oder am Display: **Automatik**, *
 
 ### Automatik (PV-Überschuss)
 
-Gerechnet wird mit der **verfügbaren Leistung** = gemessener PV-Überschuss + aktuell geschaltete Heizleistung. Ohne diese Kompensation würde jedes Zuschalten den Messwert sofort wieder unter die Schwelle drücken.
+Als Messwert dient die Leistung am Netzanschluss vom **Stromzähler** (Entität aus Home Assistant): **positiv = Netzbezug, negativ = Einspeisung**.
+
+Gerechnet wird mit der **verfügbaren Leistung** = aktuell geschaltete Heizleistung − Zählerwert. Die Heizpatrone steckt schon im Zählerwert, deshalb wird ihre gerade geschaltete Leistung dazugerechnet. Ohne diese Kompensation würde jedes Zuschalten den Messwert sofort wieder unter die Schwelle drücken.
+
+| Lage | Zählerwert | Heizleistung | verfügbar |
+|------|-----------:|-------------:|----------:|
+| Einspeisung, Heizung aus | −3500 W | 0 W | 3500 W |
+| dieselbe Sonne, Heizung auf 3000 W | −500 W | 3000 W | 3500 W |
+| Wolke, Netzbezug | +600 W | 3000 W | 2400 W |
 
 - **Einschalthysterese** (Standard 100 W): Eine Stufe wird zugeschaltet, wenn die verfügbare Leistung mindestens *Stufe + Einschalthysterese* beträgt.
 - **Ausschalthysterese** (Standard 100 W): Eine Stufe wird verlassen, wenn die verfügbare Leistung unter *Stufe − Ausschalthysterese* fällt.
 - **Einschalt- und Ausschaltverzögerung** (Standard 60 s / 30 s): So lange muss die Bedingung ununterbrochen anstehen. Kurze Wolken oder Lastspitzen lösen nichts aus.
 - Nach Ablauf der Verzögerung springt die Regelung direkt auf die passende Stufe, auch über mehrere Stufen.
-- Ohne Verbindung zu Home Assistant oder ohne PV-Wert wird nach der Ausschaltverzögerung abgeschaltet.
+- Ohne Verbindung zu Home Assistant oder ohne Zählerwert (Status „Automatik: kein Zählerwert“) wird nach der Ausschaltverzögerung abgeschaltet.
 
 Beispiel mit Standardwerten für die 4-kW-Stufe: ein ab **4100 W** verfügbar, aus unter **3900 W**.
 
@@ -65,7 +73,7 @@ Die Leistung wird über die Entität **Handleistung** oder am Display mit **−/
 
 ### Aus
 
-Alle Relais sind aus, unabhängig vom PV-Überschuss und von der Handleistung. Beim Umschalten auf „Aus“ werden die Relais sofort abgeschaltet, mit der üblichen sicheren Reihenfolge für die /N-Relais. Temperaturen, PV-Werte und die Übertemperatur-Meldung werden weiter angezeigt. Beim Wechsel auf Automatik regelt diese von 0 W aus hoch, mit der normalen Einschaltverzögerung.
+Alle Relais sind aus, unabhängig vom PV-Überschuss und von der Handleistung. Beim Umschalten auf „Aus“ werden die Relais sofort abgeschaltet, mit der üblichen sicheren Reihenfolge für die /N-Relais. Temperaturen, Zählerwert und die Übertemperatur-Meldung werden weiter angezeigt. Beim Wechsel auf Automatik regelt diese von 0 W aus hoch, mit der normalen Einschaltverzögerung.
 
 ## Zusatzrelais K7 und K8
 
@@ -94,7 +102,7 @@ Zwei weitere Relais, unabhängig von der Heizpatrone:
 | **Betriebsart** | Auswahl | Automatik / Hand / Aus |
 | **Handleistung** | Auswahl | 0 … 9000 W für den Handbetrieb |
 | **Heizleistung** | Sensor | aktuell geschaltete Leistung |
-| **Verfügbare Leistung** | Sensor | PV-Überschuss + Heizleistung |
+| **Verfügbare Leistung** | Sensor | Heizleistung − Zählerwert (= Einspeisung + Heizleistung) |
 | **Temperatur Max-Fühler** | Sensor | Fühler an Eingang 1 |
 | **Speicher 1 (oben) … Speicher 5 (unten)** | Sensor | Temperaturverlauf im Speicher |
 | **Übertemperatur** | Binärsensor | Abschaltung aktiv |
@@ -118,7 +126,7 @@ Das Display (2,8", 320 × 240) hat drei Seiten.
 - **Heizleistung:** groß, mit Balken
 - **Zusatzrelais K7/K8:** rechts neben der Heizleistung, rot = ein (nur Anzeige, geschaltet wird in Home Assistant)
 - **Relais:** wie die LEDs im Schaltschrank, rot = ein, /N-Relais blau = aus
-- **Automatik:** PV-Überschuss und verfügbare Leistung, mit Countdown bis zur nächsten Umschaltung
+- **Automatik:** Zählerwert als „Einspeisung“ (grün) oder „Netzbezug“ und die verfügbare Leistung, mit Countdown bis zur nächsten Umschaltung
 - **Handbetrieb:** stattdessen die Handleistung mit Knöpfen **−** und **+**
 - **Speicher:** bis zu 5 Schichten, farbig von blau (kalt) bis rot (heiß); nicht vorhandene Fühler grau
 - **Max-Fühler:** Messwert und Grenze
@@ -355,8 +363,9 @@ Fehlt bei deinem Modul der Transistor am LED-Pin (LED hängt direkt an den Leuch
    | `api_encryption` | API-Schlüssel, z. B. mit `openssl rand -base64 32` erzeugen; wird auch für verschlüsselte OTA-Updates verwendet |
    | `fallback_ap_password` | Passwort des Notfall-Hotspots (mind. 8 Zeichen) |
 
-2. Unter `substitutions` bei `pv_sensor` die Entität deines PV-Überschuss-Sensors eintragen.
-   - Ist bei deinem Sensor die Einspeisung **negativ**: beim `homeassistant`-Sensor den Filter `multiply: -1` einkommentieren.
+2. Unter `substitutions` bei `netz_sensor` die Leistungs-Entität deines Stromzählers eintragen (in W, positiv = Netzbezug, negativ = Einspeisung).
+   - Liefert dein Zähler die Einspeisung **positiv**: beim `homeassistant`-Sensor `netzleistung` den Filter `multiply: -1` einkommentieren.
+   - Liefert er kW statt W: dort stattdessen `multiply: 1000` eintragen (bzw. `-1000`).
 3. Erstes Flashen per USB:
    ```bash
    esphome run heizpatrone.yaml
@@ -392,7 +401,7 @@ Jeder Temperatureingang hat einen eigenen Korrekturwert in K. Er ist **nur in de
 
 Unter `substitutions` in der YAML:
 
-- `pv_sensor`: Entität des PV-Überschuss-Sensors
+- `netz_sensor`: Leistungs-Entität des Stromzählers (positiv = Netzbezug, negativ = Einspeisung)
 - `stufen_leistung`, `stufen_relais`: Leistungsstufen und Relaismuster (Reihenfolge K1 … K6). Bei Änderungen auch die Optionen von *Handleistung* anpassen.
 - `umschaltpause`: Pause beim Umschalten der /N-Relais (Standard 500 ms). Wegen der Abfallverzögerung der Schütze nicht stark verkürzen.
 - Startwerte: `max_temperatur`, `temperatur_hysterese`, `einschalthysterese`, `ausschalthysterese`, `einschaltverzoegerung`, `ausschaltverzoegerung`, `display_timeout`

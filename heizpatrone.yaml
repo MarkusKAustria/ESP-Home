@@ -8,8 +8,8 @@
 # Zwei weitere Relais (K7, K8) sind frei aus Home Assistant schaltbar.
 #
 # Betriebsarten (Entität "Betriebsart"):
-#   Automatik: Stufe nach PV-Überschuss, mit Ein- und Ausschalthysterese
-#              sowie Ein- und Ausschaltverzögerung
+#   Automatik: Stufe nach PV-Überschuss (Einspeisung laut Stromzähler), mit
+#              Ein- und Ausschalthysterese sowie Ein- und Ausschaltverzögerung
 #   Hand:      Leistung über die Entität "Handleistung"
 #   Aus:       alle Relais aus
 #
@@ -28,9 +28,10 @@ substitutions:
   name: heizpatrone
   friendly_name: "Heizpatrone"
 
-  # Home-Assistant-Sensor mit dem PV-Überschuss in Watt.
-  # Positiv = Einspeisung ins Netz (siehe Hinweis beim Sensor weiter unten).
-  pv_sensor: sensor.pv_ueberschuss
+  # Home-Assistant-Sensor des Stromzählers: Leistung am Netzanschluss in Watt.
+  # Positiv = Netzbezug, negativ = Einspeisung ins Netz
+  # (siehe Hinweis beim Sensor weiter unten).
+  netz_sensor: sensor.stromzaehler_leistung
 
   # ---------------------------------------------------------------------------
   # Leistungsstufen laut Spezifikation
@@ -186,7 +187,7 @@ globals:
   - id: wunsch_seit
     type: uint32_t
     initial_value: "0"
-  # PV-Überschuss + aktuell geschaltete Heizleistung
+  # Aktuell geschaltete Heizleistung - Netzleistung (= Einspeisung + Heizleistung)
   - id: verfuegbare_leistung
     type: float
     initial_value: "NAN"
@@ -280,11 +281,13 @@ sensor:
     filters:
       - offset: ${offset_speicher_5}
 
-  # PV-Überschuss aus Home Assistant
+  # Leistung am Netzanschluss vom Stromzähler (aus Home Assistant):
+  # positiv = Netzbezug, negativ = Einspeisung. Die Heizpatrone ist in diesem
+  # Wert schon enthalten.
   - platform: homeassistant
-    id: pv_ueberschuss
-    entity_id: ${pv_sensor}
-    # Liefert dein Sensor Einspeisung als NEGATIVEN Wert, einkommentieren:
+    id: netzleistung
+    entity_id: ${netz_sensor}
+    # Liefert dein Zähler Einspeisung als POSITIVEN Wert, einkommentieren:
     # filters:
     #   - multiply: -1
 
@@ -713,10 +716,13 @@ interval:
             id(uebertemp) = ueber;
           }
 
-          // --- 2. Verfügbare Leistung = PV-Überschuss + Heizleistung -------
-          const float s = id(pv_ueberschuss).state;
-          const bool pv_ok = id(api_server).is_connected() && !std::isnan(s);
-          const float verfuegbar = pv_ok ? s + id(ist_leistung) : NAN;
+          // --- 2. Verfügbare Leistung = Heizleistung - Netzleistung ----------
+          // Netzleistung vom Stromzähler: positiv = Bezug, negativ = Einspeisung.
+          // Die Heizpatrone steckt schon im Zählerwert, deshalb wird die gerade
+          // geschaltete Leistung dazugerechnet.
+          const float netz = id(netzleistung).state;
+          const bool netz_ok = id(api_server).is_connected() && !std::isnan(netz);
+          const float verfuegbar = netz_ok ? id(ist_leistung) - netz : NAN;
           id(verfuegbare_leistung) = verfuegbar;
 
           // --- 3. Zielstufe ------------------------------------------------
@@ -742,8 +748,8 @@ interval:
           } else {
             const int n = id(auto_stufe);
             int z = n;
-            if (!pv_ok) {
-              z = 0;  // keine PV-Daten: (nach Ausschaltverzögerung) aus
+            if (!netz_ok) {
+              z = 0;  // kein Zählerwert: (nach Ausschaltverzögerung) aus
             } else {
               // Abschalten: unter Stufenleistung minus Ausschalthysterese
               while (z > 0 && verfuegbar < LEISTUNG[z] - id(aus_hysterese).state) z--;
@@ -798,8 +804,8 @@ interval:
             snprintf(buf, sizeof(buf), "Betriebsart Aus");
           } else if (hand) {
             snprintf(buf, sizeof(buf), "Hand: %d W", LEISTUNG[ziel]);
-          } else if (!pv_ok) {
-            snprintf(buf, sizeof(buf), "Automatik: keine PV-Daten");
+          } else if (!netz_ok) {
+            snprintf(buf, sizeof(buf), "Automatik: kein Zählerwert");
           } else if (id(wunsch_richtung) > 0) {
             snprintf(buf, sizeof(buf), "Automatik: Zuschalten angefordert");
           } else if (id(wunsch_richtung) < 0) {
@@ -1017,13 +1023,17 @@ display:
         c = knopf(HPLUS, DUNKEL, ist_gedrueckt(4));
         minus_plus(HPLUS[0] + HPLUS[2] / 2, HPLUS[1] + HPLUS[3] / 2, true, c);
       } else {
-        // PV
-        const float s = id(pv_ueberschuss).state;
-        it.print(8, 142, id(font_s), HELL, TextAlign::TOP_LEFT, "PV-Überschuss");
-        if (std::isnan(s)) {
+        // Stromzähler: Einspeisung (negativ) oder Netzbezug (positiv)
+        const float netz = id(netzleistung).state;
+        if (std::isnan(netz)) {
+          it.print(8, 142, id(font_s), HELL, TextAlign::TOP_LEFT, "Stromzähler");
           it.print(190, 142, id(font_s), GRAU, TextAlign::TOP_RIGHT, "--");
         } else {
-          it.printf(190, 142, id(font_s), WEISS, TextAlign::TOP_RIGHT, "%.0f W", s);
+          const bool einspeisung = netz < 0;
+          it.print(8, 142, id(font_s), HELL, TextAlign::TOP_LEFT,
+                   einspeisung ? "Einspeisung" : "Netzbezug");
+          it.printf(190, 142, id(font_s), einspeisung ? GRUEN : WEISS, TextAlign::TOP_RIGHT,
+                    "%.0f W", std::fabs(netz));
         }
         it.print(8, 160, id(font_s), HELL, TextAlign::TOP_LEFT, "Verfügbar");
         if (std::isnan(id(verfuegbare_leistung))) {
