@@ -168,6 +168,8 @@ Der resistive Touch (XPT2046) muss einmal auf das eigene Display abgestimmt werd
    - `min` muss immer kleiner als `max` sein, auch bei gespiegelter Achse.
 5. Neu flashen. Die angezeigten `x`/`y` sollten jetzt etwa 0–320 bzw. 0–240 ergeben, und die Knöpfe reagieren dort, wo man tippt.
 
+**Touch reagiert zeitweise nicht:** Der Touch meldet sich über die IRQ-Leitung nur beim Aufsetzen des Fingers. Damit ESPHome auch das Loslassen erkennt, steht beim `touchscreen:` `touch_timeout: 100ms`. Ohne diese Zeile bleibt eine Berührung intern hängen, und die nächsten Tipps lösen keinen Knopf aus. Im Log erscheint dann zwar `xpt2046: Touchscreen Update …`, aber keine Zeile `touch: x=… y=…`. Hilft das nicht, beim `touchscreen:` den Block `interrupt_pin:` entfernen; ESPHome fragt den Touch dann alle 50 ms ab.
+
 ## Hardware
 
 ### Platine

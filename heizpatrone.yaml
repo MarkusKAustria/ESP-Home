@@ -1104,6 +1104,12 @@ touchscreen:
         input: true
         pullup: true
     threshold: 400
+    # Mit IRQ-Pin liest ESPHome den Touch nur beim Aufsetzen des Fingers
+    # (fallende Flanke). Das Loslassen erzeugt keine Flanke: Ohne Timeout
+    # bleibt die Berührung intern "gedrückt", und on_touch löst bei den
+    # nächsten Berührungen nicht mehr aus. Der Timeout liest während der
+    # Berührung alle 100 ms nach und erkennt so das Loslassen.
+    touch_timeout: 100ms
     calibration:
       x_min: ${touch_x_min}
       x_max: ${touch_x_max}
